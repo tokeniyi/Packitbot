@@ -43,21 +43,27 @@ Telegram update
 | `bot/admin/` | 15 module-level functions (1347 L) | **none** | SQLAlchemy statements inline |
 | `bot/core/` | `notification_service.py` | `BaseRepository[T]`, `UserRepository` | models, middlewares, validators, constants |
 
-### 1.3 Migrations — non-functional
+### 1.3 Migrations — split schema bootstrap paths remain
 
-`alembic/env.py` is written correctly but is **bypassed at runtime**:
+The Alembic revision graph is now present and linear; the old inventory below is historical, not current.
 
-- `bot/main.py:78-79` runs `Base.metadata.create_all(engine)` on every startup
-- `main.py:81-92` hand-patches ENUMs with raw `ALTER TYPE … ADD VALUE` in bare `except: pass`
-- Of 24 migration files, **20 are no-op stubs** (`*_test_rev.py`, `def upgrade(): pass`)
-- ~~**The revision graph has two heads**~~ — **stale, re-verified 2026-10-26:** the chain is
-  now linear (`9082dd8c65fd` → `8df7ae516946` → `3f93513f5486` → `d773fd78af20` →
-  `a1b2c3d4e5f6`), with a single head. Whether `alembic upgrade head` succeeds at runtime
-  was not verified (dependencies could not be installed in the review sandbox).
-- `alembic.ini:2` retains the placeholder `sqlalchemy.url = driver://user:pass@localhost/dbname`
-
-Schema is therefore whatever `create_all` produces, ENUMs are patched by hand, and
-no environment is reproducible from the repository. **This blocks all future schema work.**
+- The current `alembic/versions/` directory contains **five revision files**, with one head:
+  `9082dd8c65fd` → `8df7ae516946` → `3f93513f5486` → `d773fd78af20` → `a1b2c3d4e5f6`.
+  The 20 historical no-op stub files were removed; the current inventory is not 24 files.
+- `alembic/env.py` resolves the database URL from application settings (`.env` / `DATABASE_URL`).
+  `alembic.ini` intentionally leaves `sqlalchemy.url` empty; it no longer contains the old
+  `driver://user:pass@localhost/dbname` placeholder.
+- Docker Compose runs `alembic upgrade head` before starting the bot.
+- `bot/main.py::_init_db` still runs `Base.metadata.create_all` and manually applies
+  `ALTER TYPE ... ADD VALUE` statements. The standalone `Dockerfile` starts
+  `python -m bot.main` directly and does not run `alembic upgrade head` first.
+- **Remaining architecture work:** choose one schema-management owner and ensure every production
+  entrypoint applies migrations consistently. Do not remove either path without validating
+  deployment behaviour and enum handling.
+- **Separate test-safety blocker:** `tests/integration/db/test_alembic.py` performs
+  `alembic downgrade base` and `upgrade head` against the configured database URL; the initial
+  downgrade drops application tables and enum types. Run it only against an isolated, disposable
+  test database. Never point it at a developer, staging, or production database.
 
 ### 1.4 Environment note (important for automation)
 
