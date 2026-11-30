@@ -71,10 +71,11 @@ Use `uv` to provision 3.12 — do not attempt to run the suite under the system 
 - **0 P0 bugs remain** (was 6; #6 was disproved on 2026-10-03). All six were fixed
   across PRs #4–#10 (merged by 2026-10-26); P0 #3 was completed on 2026-10-30 by
   commit `e928594` (PR #25, merged into main before this run started).
-- **Test suite now runs** under Python 3.12.7 with in-memory SQLite (conftest.py, PR #8).
-  Baseline established 2026-10-30: **497 passed, 15 failed**. After this run's change (P1 #22
-  completion): **502 passed, 10 failed** (5 fixed, 0 regressions). The 10 remaining failures
-  are pre-existing (3 PostgreSQL-dependent, 7 AsyncMock integration).
+- **Latest verified full-suite CI (2026-11-23, PR #43 original head): 584 passed, 0 failed, 4 warnings**
+  on Python 3.12.16 with the workflow's PostgreSQL service. The PR's test-only cleanup replaces
+  asynchronous mocks of SQLAlchemy's synchronous `AsyncSession.add` with `MagicMock`, reducing
+  the previously recorded 17 un-awaited-coroutine warnings. Earlier 2026-10-30 results are
+  historical: 497 passed / 15 failed, then 502 passed / 10 failed after P1 #22.
 - **Open P1 items: none** (the #18 follow-up that remained — `session=None` defaults and self-managed sessions in handlers — is partly done on 2026-11-09; see the #18 entry). #17 is fixed across all sites (HTML 2026-11-05, admin Markdown 2026-11-06,
   driver-side test coverage 2026-11-07). Only the admin broadcast body is left unescaped by design, which
   needs an owner decision (stage 2b). #18 fixed 2026-11-07. #19 fixed 2026-11-07. #15 fixed 2026-11-04.
@@ -387,11 +388,12 @@ an `if callback.message:` guard does not protect against the real failure: an
   4 hardcoded `"Invalid callback data."` strings were replaced with `ErrorMessages.INVALID_INPUT`,
   and `RequestService` was moved from a local to a module-level import so the test's
   `patch("bot.driver.handler.RequestService")` target resolves correctly.
-- **Baseline (2026-11-21): 584 passed, 0 failed** with `DATABASE_URL` pointing at a local
-  PostgreSQL 16. The suite has 17 `RuntimeWarning: coroutine 'AsyncMockMixin._execute_mock_call' was
-  never awaited` warnings. They come from unit-test sessions built with `AsyncMock()`, where
-  `session.add(...)` (a sync method on the real `AsyncSession`) is mocked as async. The tests pass;
-  the fix would be a sync `MagicMock` for `add` in those fixtures (not done yet, test-only).
+- **Latest verified CI on PR #43's original head (2026-11-23): 584 passed, 0 failed, 4 warnings**
+  using Python 3.12.16 and the workflow's PostgreSQL service. PR #43 applies the test-only fix
+  for un-awaited `AsyncMock` coroutines by replacing mocks of SQLAlchemy's synchronous
+  `AsyncSession.add` with `MagicMock`. This reduced the earlier 17-warning result to 4 warnings.
+  The remaining warnings include the `datetime.utcnow()` deprecation, an Alembic dialect warning,
+  and pytest-asyncio fixture-loop-scope deprecation notices.
 - Historical: 502 passed, 10 failed on 2026-10-30 (3 PostgreSQL-dependent + 7 AsyncMock integration).
 
 ---
