@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 
 from bot.core.constants.enums import RequestStatus
 from bot.core.constants.messages import ErrorMessages
+from bot.core.constants.limits import MAX_FEEDBACK_COMMENT_LENGTH
 from bot.core.exceptions import PackitbotError, PermissionDeniedError, ValidationError
 from bot.core.keyboards.common_kb import HomeButton
 from bot.core.models.delivery_request import DeliveryRequest
@@ -160,6 +161,12 @@ async def process_feedback_skip_comment(callback: CallbackQuery, state: FSMConte
 async def process_feedback_comment_message(message: Message, state: FSMContext, session: AsyncSession) -> None:
     """Handle the optional written comment and finalize submission."""
     comment = message.text.strip() if message.text else None
+    if comment is not None and len(comment) > MAX_FEEDBACK_COMMENT_LENGTH:
+        await message.answer(
+            f"Your feedback comment must be {MAX_FEEDBACK_COMMENT_LENGTH} characters or fewer. "
+            "Please shorten it and try again."
+        )
+        return
     await _finalize_feedback_submission(message, state, session, comment=comment)
 
 
