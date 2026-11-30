@@ -706,19 +706,35 @@ class TestRequestServiceSubmitFeedback:
         feedback.request_id = 1
         feedback.student_id = 42
         feedback.rating = 5
-        feedback.comment = "Great"
+        comment = "x" * 500
+        feedback.comment = comment
         feedback_repo.create = AsyncMock(return_value=feedback)
 
         service = RequestService(session)
         service.request_repo = repo
         service.feedback_repo = feedback_repo
 
-        dto = CreateFeedbackDTO(request_id=1, student_id=42, rating=5, comment="Great")
+        dto = CreateFeedbackDTO(request_id=1, student_id=42, rating=5, comment=comment)
         result_feedback, event = await service.submit_feedback(dto)
 
         assert result_feedback.id == 10
         assert isinstance(event, FeedbackSubmittedEvent)
         assert event.rating == 5
+        feedback_repo.create.assert_awaited_once_with(
+            request_id=1, student_id=42, rating=5, comment=comment
+        )
+
+    async def test_submit_feedback_rejects_comment_over_500_characters(self):
+        session = _make_session()
+        service = RequestService(session)
+        dto = CreateFeedbackDTO(
+            request_id=1, student_id=42, rating=5, comment="x" * 501
+        )
+
+        with pytest.raises(ValidationError, match="500 characters or fewer"):
+            await service.submit_feedback(dto)
+
+        session.get.assert_not_awaited()
 
     async def test_submit_feedback_not_found(self):
         session = _make_session()
