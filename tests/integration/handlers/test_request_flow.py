@@ -29,7 +29,7 @@ from bot.student.handler import (
     confirm_cancel_request,
 )
 from bot.student.states import RequestCreateFSM, RequestUpdateFSM
-from datetime import date, date
+from datetime import date
 
 
 
