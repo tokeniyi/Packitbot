@@ -71,7 +71,7 @@ Use `uv` to provision 3.12 — do not attempt to run the suite under the system 
 - **0 P0 bugs remain** (was 6; #6 was disproved on 2026-10-03). All six were fixed
   across PRs #4–#10 (merged by 2026-10-26); P0 #3 was completed on 2026-10-30 by
   commit `e928594` (PR #25, merged into main before this run started).
-- **Latest verified full-suite CI after PR #43 reconciliation (2026-11-30, workflow run #47): 590 passed, 0 failed, 4 warnings**
+- **Latest verified full-suite CI after PR #43 reconciliation (2026-11-30, workflow run #48): 590 passed, 0 failed, 4 warnings**
   on Python 3.12.16 with the workflow's disposable PostgreSQL service. The PR's test-only cleanup replaces
   asynchronous mocks of SQLAlchemy's synchronous `AsyncSession.add` with `MagicMock`, reducing
   the previously recorded 17 un-awaited-coroutine warnings. Earlier 2026-10-30 results are
@@ -388,7 +388,7 @@ an `if callback.message:` guard does not protect against the real failure: an
   4 hardcoded `"Invalid callback data."` strings were replaced with `ErrorMessages.INVALID_INPUT`,
   and `RequestService` was moved from a local to a module-level import so the test's
   `patch("bot.driver.handler.RequestService")` target resolves correctly.
-- **Latest verified CI after PR #43 reconciliation (2026-11-30, workflow run #47): 590 passed, 0 failed, 4 warnings**
+- **Latest verified CI after PR #43 reconciliation (2026-11-30, workflow run #48): 590 passed, 0 failed, 4 warnings**
   using Python 3.12.16 and the workflow's PostgreSQL service. PR #43 applies the test-only fix
   for un-awaited `AsyncMock` coroutines by replacing mocks of SQLAlchemy's synchronous
   `AsyncSession.add` with `MagicMock`. This reduced the earlier 17-warning result to 4 warnings.
