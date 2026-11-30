@@ -213,3 +213,6 @@ async def test_webhook_uses_configured_address_and_preserves_updates(monkeypatch
         with pytest.raises(asyncio.CancelledError):
             await task
     runner.cleanup.assert_awaited_once()
+
+def test_driver_profile_command_is_available_in_driver_menu():
+    assert any(command.command == "driver_profile" for command in DRIVER_COMMANDS)
