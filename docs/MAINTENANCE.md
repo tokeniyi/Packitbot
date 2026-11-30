@@ -43,21 +43,27 @@ Telegram update
 | `bot/admin/` | 15 module-level functions (1347 L) | **none** | SQLAlchemy statements inline |
 | `bot/core/` | `notification_service.py` | `BaseRepository[T]`, `UserRepository` | models, middlewares, validators, constants |
 
-### 1.3 Migrations — non-functional
+### 1.3 Migrations — split schema bootstrap paths remain
 
-`alembic/env.py` is written correctly but is **bypassed at runtime**:
+The Alembic revision graph is now present and linear; the old inventory below is historical, not current.
 
-- `bot/main.py:78-79` runs `Base.metadata.create_all(engine)` on every startup
-- `main.py:81-92` hand-patches ENUMs with raw `ALTER TYPE … ADD VALUE` in bare `except: pass`
-- Of 24 migration files, **20 are no-op stubs** (`*_test_rev.py`, `def upgrade(): pass`)
-- ~~**The revision graph has two heads**~~ — **stale, re-verified 2026-10-26:** the chain is
-  now linear (`9082dd8c65fd` → `8df7ae516946` → `3f93513f5486` → `d773fd78af20` →
-  `a1b2c3d4e5f6`), with a single head. Whether `alembic upgrade head` succeeds at runtime
-  was not verified (dependencies could not be installed in the review sandbox).
-- `alembic.ini:2` retains the placeholder `sqlalchemy.url = driver://user:pass@localhost/dbname`
-
-Schema is therefore whatever `create_all` produces, ENUMs are patched by hand, and
-no environment is reproducible from the repository. **This blocks all future schema work.**
+- The current `alembic/versions/` directory contains **five revision files**, with one head:
+  `9082dd8c65fd` → `8df7ae516946` → `3f93513f5486` → `d773fd78af20` → `a1b2c3d4e5f6`.
+  The 20 historical no-op stub files were removed; the current inventory is not 24 files.
+- `alembic/env.py` resolves the database URL from application settings (`.env` / `DATABASE_URL`).
+  `alembic.ini` intentionally leaves `sqlalchemy.url` empty; it no longer contains the old
+  `driver://user:pass@localhost/dbname` placeholder.
+- Docker Compose runs `alembic upgrade head` before starting the bot.
+- `bot/main.py::_init_db` still runs `Base.metadata.create_all` and manually applies
+  `ALTER TYPE ... ADD VALUE` statements. The standalone `Dockerfile` starts
+  `python -m bot.main` directly and does not run `alembic upgrade head` first.
+- **Remaining architecture work:** choose one schema-management owner and ensure every production
+  entrypoint applies migrations consistently. Do not remove either path without validating
+  deployment behaviour and enum handling.
+- **Separate test-safety blocker:** `tests/integration/db/test_alembic.py` performs
+  `alembic downgrade base` and `upgrade head` against the configured database URL; the initial
+  downgrade drops application tables and enum types. Run it only against an isolated, disposable
+  test database. Never point it at a developer, staging, or production database.
 
 ### 1.4 Environment note (important for automation)
 
@@ -71,10 +77,11 @@ Use `uv` to provision 3.12 — do not attempt to run the suite under the system 
 - **0 P0 bugs remain** (was 6; #6 was disproved on 2026-10-03). All six were fixed
   across PRs #4–#10 (merged by 2026-10-26); P0 #3 was completed on 2026-10-30 by
   commit `e928594` (PR #25, merged into main before this run started).
-- **Test suite now runs** under Python 3.12.7 with in-memory SQLite (conftest.py, PR #8).
-  Baseline established 2026-10-30: **497 passed, 15 failed**. After this run's change (P1 #22
-  completion): **502 passed, 10 failed** (5 fixed, 0 regressions). The 10 remaining failures
-  are pre-existing (3 PostgreSQL-dependent, 7 AsyncMock integration).
+- **Latest verified full-suite CI after PR #43 reconciliation (2026-11-30, workflow run #48): 590 passed, 0 failed, 4 warnings**
+  on Python 3.12.16 with the workflow's disposable PostgreSQL service. The PR's test-only cleanup replaces
+  asynchronous mocks of SQLAlchemy's synchronous `AsyncSession.add` with `MagicMock`, reducing
+  the previously recorded 17 un-awaited-coroutine warnings. Earlier 2026-10-30 results are
+  historical: 497 passed / 15 failed, then 502 passed / 10 failed after P1 #22.
 - **Open P1 items: none** (the #18 follow-up that remained — `session=None` defaults and self-managed sessions in handlers — is partly done on 2026-11-09; see the #18 entry). #17 is fixed across all sites (HTML 2026-11-05, admin Markdown 2026-11-06,
   driver-side test coverage 2026-11-07). Only the admin broadcast body is left unescaped by design, which
   needs an owner decision (stage 2b). #18 fixed 2026-11-07. #19 fixed 2026-11-07. #15 fixed 2026-11-04.
@@ -120,7 +127,7 @@ with `DriverProfile.id`, and lookups treat it as a `DriverProfile` PK. Items **#
   "Telegram ID of the admin" while the signature says `admin_user_id` — every other
   admin function uses `User.id`). Add a test.
 
-**#2 Driver assignment writes `DriverProfile.id` into a `users.id` column** — *handler fix present on `main` (`bot/admin/handler.py:337` persists `driver_profile.user_id`, verified 2026-10-27); no regression test confirmed yet — `AvailableDriverDTO.driver_id=dp.id` still exists in `admin/service.py`, check it is never persisted*
+**#2 Driver assignment writes `DriverProfile.id` into a `users.id` column** — *handler fix present on `main` (`bot/admin/handler.py:337` persists `driver_profile.user_id`, verified 2026-10-27). Regression tests exist and pass (re-verified 2026-11-21): `tests/unit/request/test_service.py::test_assign_driver_rejects_driver_profile_id` and `::test_assign_driver_persists_users_id`, and `tests/unit/admin/test_handler.py::test_assigns_using_users_id_not_profile_id`. `AvailableDriverDTO.driver_id=dp.id` still exists, but the only consumer that persists it (`bot/admin/handler.py:327-333`) resolves the `DriverProfile` and passes `user_id` on.*
 - `bot/admin/keyboards.py:433` → `bot/admin/handler.py:294-304` → `bot/request/service.py:226`;
   model at `bot/core/models/delivery_request.py:111`
 - `AvailableDriverDTO` carries **both** `driver_id=dp.id` and `user_id=user.id`
@@ -140,7 +147,7 @@ with `DriverProfile.id`, and lookups treat it as a `DriverProfile` PK. Items **#
   `user_id`. Separately, `total_deliveries` counts `Feedback` rows (feedback.py:33-41) —
   it must count `DeliveryRequest` where `status == DELIVERED`.
 
-**#4 `MissingGreenlet` on "view request detail"** — *FIXED on `main`, re-verified 2026-10-28:* the handler loads via `RequestRepository.get_by_id_with_driver` (`bot/request/repository.py:63`), which uses `selectinload` for both hops. Regression test not confirmed (tests could not be run in the sandbox).
+**#4 `MissingGreenlet` on "view request detail"** — *FIXED on `main`, re-verified 2026-10-28:* the handler loads via `RequestRepository.get_by_id_with_driver` (`bot/request/repository.py:63`), which uses `selectinload` for both hops. Regression tests exist and pass (re-verified 2026-11-21): `tests/unit/request/test_request_detail_eager_load.py`.
 - `bot/student/handlers/requests.py:668` (load) and `:141-147` (lazy access)
 - `req.driver` / `req.driver.driver_profile` lazy-load outside an awaited context →
   `MissingGreenlet` (a subclass of `InvalidRequestError`, **not** `PackitbotError`),
@@ -377,18 +384,23 @@ an `if callback.message:` guard does not protect against the real failure: an
 
 - ~500 tests across 30+ files under `tests/` (conftest.py, PR #8, provisions real
   in-memory SQLite; `tests/fixtures/__init__.py` is empty).
-- 4 "integration" handler flow files are still AsyncMock-based; none starts
-  Postgres, Redis, or a Dispatcher. The 7 failures in those files stem from
-  AsyncMock not supporting `session.begin_nested()` as an async context manager.
-- 3 alembic tests require a real PostgreSQL instance (connection refused in CI).
+- The "integration" handler flow files (`tests/integration/handlers/`) are still AsyncMock-based;
+  none starts Postgres, Redis, or a Dispatcher. The `begin_nested()` failures that used to come from
+  them were fixed on 2026-10-31 (test harness only).
+- 3 alembic tests require a real PostgreSQL instance (connection refused in CI). The
+  SAVEPOINT tests in `tests/unit/request/` skip without PostgreSQL.
 - **P1 #22 fully completed 2026-10-30:** the 5 failures (4 `test_callback_int_parsing.py`
   tests + `test_routes_rejection_through_service`) are now FIXED. The driver handler's
   4 hardcoded `"Invalid callback data."` strings were replaced with `ErrorMessages.INVALID_INPUT`,
   and `RequestService` was moved from a local to a module-level import so the test's
   `patch("bot.driver.handler.RequestService")` target resolves correctly.
-- **Baseline: 502 passed, 10 failed.** The 10 failures are pre-existing
-  (3 PostgreSQL-dependent + 7 AsyncMock integration) and unrelated to this run.
-  Before this run's change: 497 passed, 15 failed. The 5-test delta is the P1 #22 completion.
+- **Latest verified CI after PR #43 reconciliation (2026-11-30, workflow run #48): 590 passed, 0 failed, 4 warnings**
+  using Python 3.12.16 and the workflow's PostgreSQL service. PR #43 applies the test-only fix
+  for un-awaited `AsyncMock` coroutines by replacing mocks of SQLAlchemy's synchronous
+  `AsyncSession.add` with `MagicMock`. This reduced the earlier 17-warning result to 4 warnings.
+  The remaining warnings include the `datetime.utcnow()` deprecation, an Alembic dialect warning,
+  and pytest-asyncio fixture-loop-scope deprecation notices.
+- Historical: 502 passed, 10 failed on 2026-10-30 (3 PostgreSQL-dependent + 7 AsyncMock integration).
 
 ---
 
