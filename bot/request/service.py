@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.core.constants.enums import CancelledBy, DriverAvailability, RequestStatus
+from bot.core.constants.limits import MAX_FEEDBACK_COMMENT_LENGTH
 from bot.core.exceptions import (
     DriverUnavailableError,
     InvalidStatusTransitionError,
@@ -529,9 +530,14 @@ class RequestService:
             NotFoundError: If the request does not exist.
             PermissionDeniedError: If the request is not in DELIVERED status
                 or feedback already exists.
-            ValidationError: If the rating is outside [1, 5] or a database
-                integrity constraint is violated.
+            ValidationError: If the rating or comment exceeds its allowed
+                limits, or a database integrity constraint is violated.
         """
+        if dto.comment is not None and len(dto.comment) > MAX_FEEDBACK_COMMENT_LENGTH:
+            raise ValidationError(
+                f"Feedback comment must be {MAX_FEEDBACK_COMMENT_LENGTH} characters or fewer."
+            )
+
         request = await self.request_repo.get_by_id(dto.request_id)
         if request is None:
             raise NotFoundError(f"DeliveryRequest with id={dto.request_id} not found")
